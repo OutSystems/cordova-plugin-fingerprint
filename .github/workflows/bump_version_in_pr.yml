@@ -1,7 +1,9 @@
 name: Bump version in PR
 
 on:
-  pull_request_target:
+  # `pull_request` (not `pull_request_target`): fork PRs get a read-only token and no
+  # secrets, and are skipped below anyway. Same-repo PRs keep the write token.
+  pull_request:
     types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_dispatch:
     inputs:
@@ -36,17 +38,20 @@ jobs:
           base_ref=$(jq -r '.base.ref' /tmp/pr.json)
           title=$(jq -r '.title' /tmp/pr.json)
           body=$(jq -r '.body // ""' /tmp/pr.json)
+          # Random delimiter so PR-controlled text cannot terminate the heredoc and
+          # inject extra variables into $GITHUB_ENV.
+          delim="EOF_$(openssl rand -hex 16)"
           {
             echo "PR_NUMBER=$PR_NUMBER_INPUT"
             echo "PR_HEAD_REF=$head_ref"
             echo "PR_HEAD_REPO=$head_repo"
             echo "PR_BASE_REF=$base_ref"
-            echo "PR_TITLE<<EOF_TITLE"
+            echo "PR_TITLE<<$delim"
             echo "$title"
-            echo "EOF_TITLE"
-            echo "PR_BODY<<EOF_BODY"
+            echo "$delim"
+            echo "PR_BODY<<$delim"
             echo "$body"
-            echo "EOF_BODY"
+            echo "$delim"
           } >> "$GITHUB_ENV"
           echo "Resolved PR #$PR_NUMBER_INPUT: head=$head_repo@$head_ref base=$base_ref"
 
@@ -92,10 +97,11 @@ jobs:
           set -euo pipefail
           gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/commits" --paginate \
             | jq -r '.[].commit.message' > /tmp/commit-messages.txt
+          delim="EOF_$(openssl rand -hex 16)"
           {
-            echo "COMMIT_FOOTERS<<EOF_COMMITS"
+            echo "COMMIT_FOOTERS<<$delim"
             cat /tmp/commit-messages.txt
-            echo "EOF_COMMITS"
+            echo "$delim"
           } >> "$GITHUB_ENV"
 
       - name: Compute and apply version bump
